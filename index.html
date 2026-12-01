@@ -41,8 +41,34 @@
         -webkit-text-size-adjust: 100%;
     }
 
+    /* In a home-screen app the page is drawn underneath the status bar
+       (black-translucent), so paint that strip with the brand colour instead
+       of leaving a pale band. */
+    body::before {
+        content: '';
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: env(safe-area-inset-top, 0px);
+        background: var(--brand);
+        z-index: 900;
+        pointer-events: none;
+    }
+
+    body.stage-open::before {
+        display: none;
+    }
+
+    /* Paint the whole document dark while the card is open, so no white can
+       ever show through under the status bar, the home indicator, or a
+       rounding gap on iOS. */
+    html.stage-open,
     body.stage-open {
+        height: 100%;
         overflow: hidden;
+        background: #141017;
+        overscroll-behavior: none;
     }
 
     .app {
@@ -309,6 +335,10 @@
         display: block;
     }
 
+    body.is-standalone .ios-tip {
+        display: none;
+    }
+
     .is-hidden {
         display: none !important;
     }
@@ -317,22 +347,19 @@
 
     #stage {
         position: fixed;
-        left: 0;
-        top: 0;
-        width: 100%;
-        height: 100%;
+        inset: 0;
         background: #141017;
         z-index: 1000;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        display: block;
         overflow: hidden;
+        touch-action: manipulation;
     }
 
     #stageCanvas {
+        position: absolute;
+        left: 0;
+        top: 0;
         display: block;
-        width: 100%;
-        height: 100%;
         touch-action: manipulation;
     }
 
@@ -392,6 +419,23 @@
         padding: 0;
         font-size: 18px;
         line-height: 1;
+    }
+
+    /* Controls fade away on their own so the card is shown on its own; a tap
+       on the card brings them back. */
+    .stage-top,
+    .stage-bottom {
+        transition: opacity 0.25s ease;
+    }
+
+    #stage.controls-hidden .stage-top,
+    #stage.controls-hidden .stage-bottom {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    #stage.controls-hidden .stage-btn {
+        pointer-events: none;
     }
 
     /* ---------------- save image overlay ---------------- */
@@ -649,6 +693,12 @@
 
     const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    // Home-screen apps have no browser chrome, so their window is the whole
+    // screen (including the status bar and the home-indicator area).
+    const isStandalone =
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true;
 
     /* =========================================================
        DOM
@@ -1493,27 +1543,62 @@
 
     let stageOpen = false;
     let stageDirty = true;
+    let controlsTimer = 0;
 
     function syncStageSize() {
         const viewport = window.visualViewport;
-        const width = Math.max(1, Math.round(viewport ? viewport.width : window.innerWidth));
-        const height = Math.max(1, Math.round(viewport ? viewport.height : window.innerHeight));
-        const left = Math.round(viewport ? viewport.offsetLeft : 0);
-        const top = Math.round(viewport ? viewport.offsetTop : 0);
+        let width = Math.max(1, Math.round(viewport ? viewport.width : window.innerWidth));
+        let height = Math.max(1, Math.round(viewport ? viewport.height : window.innerHeight));
 
-        dom.stage.style.width = width + 'px';
-        dom.stage.style.height = height + 'px';
-        dom.stage.style.transform = 'translate(' + left + 'px, ' + top + 'px)';
+        if (isStandalone) {
+            // A home-screen app has no toolbars. Its visual viewport can still
+            // stop above the home indicator, which is what leaves a pale strip
+            // at the bottom, so use the whole window box instead.
+            width = Math.max(width, dom.stage.clientWidth || 0);
+            height = Math.max(height, dom.stage.clientHeight || 0);
+        }
+
+        // The stage is pinned with inset:0 and the canvas fills it from the
+        // top-left corner. The stage background is dark, so even a rounding
+        // sliver on iOS cannot show a white edge.
+        dom.stageCanvas.style.left = '0px';
+        dom.stageCanvas.style.top = '0px';
+        dom.stageCanvas.style.width = width + 'px';
+        dom.stageCanvas.style.height = height + 'px';
     }
 
-    function effectiveViewMode(width, height) {
+    function showStageControls(autoHide) {
+        window.clearTimeout(controlsTimer);
+        dom.stage.classList.remove('controls-hidden');
+
+        if (autoHide !== false) {
+            controlsTimer = window.setTimeout(hideStageControls, 3200);
+        }
+    }
+
+    function hideStageControls() {
+        window.clearTimeout(controlsTimer);
+        dom.stage.classList.add('controls-hidden');
+    }
+
+    function toggleStageControls() {
+        if (dom.stage.classList.contains('controls-hidden')) {
+            showStageControls();
+        } else {
+            hideStageControls();
+        }
+    }
+
+    // The artwork carries a pale page margin around the card. Cropping to the
+    // card itself keeps the full-screen view free of a white frame on the
+    // sides and along the bottom.
+    const STAGE_CROP = { x: 49, y: 0, w: 847, h: 1872 };
+
+    function effectiveViewMode(width, height, cardAspect) {
         if (state.viewMode !== 'auto') {
             return state.viewMode;
         }
 
-        const cardWidth = cardCanvas.width || TEMPLATE_W;
-        const cardHeight = cardCanvas.height || TEMPLATE_H;
-        const cardAspect = cardWidth / cardHeight;
         const screenAspect = width / height;
 
         // Phones are so close to the card aspect ratio that stretching is
@@ -1534,8 +1619,8 @@
             return;
         }
 
-        const width = dom.stage.clientWidth || 1;
-        const height = dom.stage.clientHeight || 1;
+        const width = dom.stageCanvas.clientWidth || 1;
+        const height = dom.stageCanvas.clientHeight || 1;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
         const pixelWidth = Math.round(width * dpr);
@@ -1545,9 +1630,6 @@
             dom.stageCanvas.width = pixelWidth;
             dom.stageCanvas.height = pixelHeight;
         }
-
-        dom.stageCanvas.style.width = width + 'px';
-        dom.stageCanvas.style.height = height + 'px';
 
         const ctx = stageCtx;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1560,7 +1642,12 @@
             return;
         }
 
-        const mode = effectiveViewMode(width, height);
+        const srcX = Math.min(STAGE_CROP.x, cardWidth - 1);
+        const srcY = Math.min(STAGE_CROP.y, cardHeight - 1);
+        const srcWidth = Math.min(STAGE_CROP.w, cardWidth - srcX);
+        const srcHeight = Math.min(STAGE_CROP.h, cardHeight - srcY);
+
+        const mode = effectiveViewMode(width, height, srcWidth / srcHeight);
         let drawWidth;
         let drawHeight;
 
@@ -1568,13 +1655,13 @@
             drawWidth = width;
             drawHeight = height;
         } else if (mode === 'cover') {
-            const scale = Math.max(width / cardWidth, height / cardHeight);
-            drawWidth = cardWidth * scale;
-            drawHeight = cardHeight * scale;
+            const scale = Math.max(width / srcWidth, height / srcHeight);
+            drawWidth = srcWidth * scale;
+            drawHeight = srcHeight * scale;
         } else {
-            const scale = Math.min(width / cardWidth, height / cardHeight);
-            drawWidth = cardWidth * scale;
-            drawHeight = cardHeight * scale;
+            const scale = Math.min(width / srcWidth, height / srcHeight);
+            drawWidth = srcWidth * scale;
+            drawHeight = srcHeight * scale;
         }
 
         const offsetX = (width - drawWidth) / 2;
@@ -1584,6 +1671,10 @@
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(
             cardCanvas,
+            srcX,
+            srcY,
+            srcWidth,
+            srcHeight,
             offsetX * dpr,
             offsetY * dpr,
             drawWidth * dpr,
@@ -1624,11 +1715,14 @@
         stageDirty = true;
 
         dom.stage.classList.remove('is-hidden');
+        dom.stage.classList.remove('controls-hidden');
+        document.documentElement.classList.add('stage-open');
         document.body.classList.add('stage-open');
         updateViewLabel();
 
         syncStageSize();
         paintStage();
+        showStageControls();
         saveNow();
 
         requestNativeFullscreen();
@@ -1642,7 +1736,9 @@
 
     function closeStage() {
         stageOpen = false;
+        window.clearTimeout(controlsTimer);
         dom.stage.classList.add('is-hidden');
+        document.documentElement.classList.remove('stage-open');
         document.body.classList.remove('stage-open');
 
         if (document.fullscreenElement && document.exitFullscreen) {
@@ -2136,6 +2232,16 @@
             }
         });
 
+        // Tapping the card hides/shows the overlay buttons, and using a button
+        // keeps them on screen a little longer.
+        dom.stage.addEventListener('click', function (event) {
+            if (event.target.closest && event.target.closest('.stage-btn')) {
+                showStageControls();
+                return;
+            }
+            toggleStageControls();
+        });
+
         dom.saveShare.addEventListener('click', function () {
             if (lastSaveFile && navigator.canShare && navigator.canShare({ files: [lastSaveFile] })) {
                 navigator.share({ files: [lastSaveFile], title: 'Student Card' }).catch(function () {});
@@ -2190,6 +2296,13 @@
     async function init() {
         if (isIOS) {
             document.body.classList.add('is-ios');
+        }
+
+        // Home-screen (installed) apps have no browser bars to remove, so the
+        // "Full screen" button and the add-to-home-screen tip are pointless.
+        if (isStandalone) {
+            document.body.classList.add('is-standalone');
+            dom.stageFullscreen.classList.add('is-hidden');
         }
 
         await loadTemplateSource('img.png', false);
