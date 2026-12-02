@@ -70,8 +70,9 @@
            black, so nothing dark can show at the edges on iOS. */
         /* iOS 26 frosts the status-bar area in a colour sampled from the
            page; give it nothing pale to find. The stage covers all of it. */
-        background: #4b374e;
         background-color: #4b374e;
+        background-image: linear-gradient(#4b374e 0, #4b374e 50%, #f6f7fc 50%);
+        background-attachment: fixed;
         overscroll-behavior: none;
     }
 
@@ -355,11 +356,9 @@
         /* Same colours the canvas is painted with: purple under the status
            bar, pale page colour everywhere else. No black anywhere. */
         background: #4b374e;
-        /* Cover the whole screen, including notch / home-indicator areas.
-           100lvh is the tallest the viewport gets, so no strip can appear
-           below the canvas when Safari's toolbars collapse. */
-        height: 100vh;
-        height: 100lvh;
+        /* Overshoot the bottom edge so the canvas (pale page colour) always
+           reaches under the home indicator, whatever height iOS reports. */
+        bottom: -160px;
         z-index: 1000;
         display: block;
         overflow: hidden;
@@ -391,8 +390,9 @@
 
     .stage-edge.top {
         top: 0;
-        /* Stops above the "EN" / title text of the artwork. */
-        height: calc(env(safe-area-inset-top, 0px) + 8px);
+        /* Only the status-bar area itself, so a smaller top bar never
+           slides the "EN" / title text underneath it. */
+        height: max(1px, env(safe-area-inset-top, 0px));
         background-color: #4b374e;
     }
 
@@ -598,6 +598,11 @@
                 </label>
 
                 <button class="btn ghost small" type="button" id="fillBox">Fill frame exactly</button>
+
+                <label class="slider" for="barRange">
+                    <span>Top purple bar (full screen) <b id="barValue">100%</b></span>
+                    <input type="range" id="barRange" min="0.4" max="1.3" step="0.01" value="1">
+                </label>
             </div>
         </section>
 
@@ -749,6 +754,8 @@
         photoButton: $('photoButton'),
         resetPhoto: $('resetPhoto'),
         zoomRange: $('zoomRange'),
+        barRange: $('barRange'),
+        barValue: $('barValue'),
         zoomValue: $('zoomValue'),
         stretchXRange: $('stretchXRange'),
         stretchXValue: $('stretchXValue'),
@@ -810,7 +817,8 @@
         stretchY: 1,
         offX: 0,
         offY: 0,
-        viewMode: 'auto'
+        viewMode: 'auto',
+        barSize: 1
     };
 
     let templateImage = null;
@@ -1023,6 +1031,7 @@
             if (VIEW_MODES.indexOf(saved.view) !== -1) {
                 state.viewMode = saved.view;
             }
+            state.barSize = clamp(asNumber(saved.bar, 1), 0.4, 1.3);
         }
 
         // Share links win over saved data.
@@ -1066,7 +1075,8 @@
             sy: round(state.stretchY, 4),
             ox: round(state.offX, 2),
             oy: round(state.offY, 2),
-            view: state.viewMode
+            view: state.viewMode,
+            bar: round(state.barSize, 3)
         };
     }
 
@@ -1133,6 +1143,9 @@
 
         dom.stretchYRange.value = state.stretchY;
         dom.stretchYValue.textContent = Math.round(state.stretchY * 100) + '%';
+
+        dom.barRange.value = state.barSize;
+        dom.barValue.textContent = Math.round(state.barSize * 100) + '%';
     }
 
     /* =========================================================
@@ -1703,7 +1716,11 @@
         }
 
         const offsetX = (width - drawWidth) / 2;
-        const offsetY = mode === 'top' ? 0 : (fitHeight - drawHeight) / 2;
+        // Top bar size: below 100% the card slides up under the bar (less
+        // purple above the title), above 100% it slides down (the bar is
+        // extended upward by the fill below).
+        const barShift = (1 - state.barSize) * STAGE_APPBAR_H * (drawHeight / TEMPLATE_H);
+        const offsetY = (mode === 'top' ? 0 : (fitHeight - drawHeight) / 2) - barShift;
 
         // Continue the purple app bar across the full width (and upward when
         // the card is centred) so the status-bar area is never black.
@@ -2060,6 +2077,7 @@
         state.yh = '';
         state.photo = null;
         state.viewMode = 'auto';
+        state.barSize = 1;
 
         photoImage = null;
         resetPhotoView();
@@ -2208,6 +2226,15 @@
             scheduleSave();
         });
 
+        dom.barRange.addEventListener('input', function () {
+            state.barSize = clamp(parseFloat(dom.barRange.value) || 1, 0.4, 1.3);
+            dom.barValue.textContent = Math.round(state.barSize * 100) + '%';
+            if (stageOpen) {
+                paintStage();
+            }
+            scheduleSave();
+        });
+
         dom.zoomRange.addEventListener('input', function () {
             state.zoom = clamp(parseFloat(dom.zoomRange.value) || 1, 0.2, 4);
             dom.zoomValue.textContent = Math.round(state.zoom * 100) + '%';
@@ -2284,12 +2311,23 @@
 
         // Tapping the card hides/shows the overlay buttons, and using a button
         // keeps them on screen a little longer.
+        // Three quick taps on the card show / hide the buttons, so a stray
+        // tap never brings them up.
+        let tapCount = 0;
+        let tapTimer = 0;
         dom.stage.addEventListener('click', function (event) {
             if (event.target.closest && event.target.closest('.stage-btn')) {
                 showStageControls();
                 return;
             }
-            toggleStageControls();
+            tapCount += 1;
+            window.clearTimeout(tapTimer);
+            if (tapCount >= 3) {
+                tapCount = 0;
+                toggleStageControls();
+                return;
+            }
+            tapTimer = window.setTimeout(function () { tapCount = 0; }, 600);
         });
 
         dom.saveShare.addEventListener('click', function () {
