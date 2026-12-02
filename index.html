@@ -1306,9 +1306,12 @@
         drawPhotoArea(ctx);
         drawTextBackgrounds(ctx);
 
-        ctx.drawImage(templateImage, 0, 0, width, height);
-
+        // Text goes UNDER the artwork. The artwork has cut-out windows where the
+        // editable fields live, so text shows through the windows but can never
+        // spill onto the surrounding card.
         drawTexts(ctx);
+
+        ctx.drawImage(templateImage, 0, 0, width, height);
 
         if (dom.previewCanvas.width === width && dom.previewCanvas.height === height) {
             previewCtx.drawImage(cardCanvas, 0, 0);
@@ -1510,8 +1513,8 @@
         fitText(ctx, currentDateText(), {
             x: b.date.x + b.date.w / 2,
             y: b.date.y + b.date.h / 2,
-            maxWidth: b.date.w * 0.97,
-            maxSize: b.date.h * 0.95,
+            maxWidth: b.date.w * 0.94,
+            maxSize: b.date.h * 0.90,
             align: 'center',
             color: COLORS.ink
         });
