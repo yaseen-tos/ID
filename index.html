@@ -2311,8 +2311,8 @@
 
         // Tapping the card hides/shows the overlay buttons, and using a button
         // keeps them on screen a little longer.
-        // Three quick taps on the card show / hide the buttons, so a stray
-        // tap never brings them up.
+        // One tap hides the buttons; three quick taps bring them back, so a
+        // stray tap never makes them reappear.
         let tapCount = 0;
         let tapTimer = 0;
         dom.stage.addEventListener('click', function (event) {
@@ -2320,11 +2320,19 @@
                 showStageControls();
                 return;
             }
+            // Buttons showing: one tap hides them.
+            if (!dom.stage.classList.contains('controls-hidden')) {
+                tapCount = 0;
+                window.clearTimeout(tapTimer);
+                hideStageControls();
+                return;
+            }
+            // Buttons hidden: three quick taps bring them back.
             tapCount += 1;
             window.clearTimeout(tapTimer);
             if (tapCount >= 3) {
                 tapCount = 0;
-                toggleStageControls();
+                showStageControls();
                 return;
             }
             tapTimer = window.setTimeout(function () { tapCount = 0; }, 600);
