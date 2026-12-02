@@ -733,6 +733,8 @@
         fit: 'Fit'
     };
 
+    const isAndroid = /Android/i.test(navigator.userAgent);
+
     const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -927,7 +929,10 @@
         templateImage = document.createElement('canvas');
         templateImage.width = TEMPLATE_W * RENDER_SCALE;
         templateImage.height = TEMPLATE_H * RENDER_SCALE;
-        const ctx = templateImage.getContext('2d');
+        // Android Chrome's GPU path rasterizer can fill the union logo (one dense
+        // even-odd path) as a solid block. willReadFrequently makes the canvas
+        // CPU-backed, so the SVG is rasterized in software instead.
+        const ctx = templateImage.getContext('2d', isAndroid ? { willReadFrequently: true } : undefined);
         ctx.drawImage(image, 0, 0, templateImage.width, templateImage.height);
         Object.values(scaleBoxes(templateImage.width, templateImage.height)).forEach(function (box) {
             ctx.clearRect(box.x, box.y, box.w, box.h);
