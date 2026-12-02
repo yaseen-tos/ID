@@ -50,10 +50,9 @@
         top: 0;
         left: 0;
         right: 0;
-        height: env(safe-area-inset-top, 0px);
+        height: calc(env(safe-area-inset-top, 0px) + 6px);
         background: var(--brand);
         z-index: 900;
-        pointer-events: none;
     }
 
     body.stage-open::before {
@@ -69,7 +68,10 @@
         overflow: hidden;
         /* Card colours (purple app bar on top, pale page below) instead of
            black, so nothing dark can show at the edges on iOS. */
-        background: #f6f7fc;
+        /* iOS 26 frosts the status-bar area in a colour sampled from the
+           page; give it nothing pale to find. The stage covers all of it. */
+        background: #4b374e;
+        background-color: #4b374e;
         overscroll-behavior: none;
     }
 
@@ -352,7 +354,7 @@
         inset: 0;
         /* Same colours the canvas is painted with: purple under the status
            bar, pale page colour everywhere else. No black anywhere. */
-        background: #f6f7fc;
+        background: #4b374e;
         /* Cover the whole screen, including notch / home-indicator areas.
            100lvh is the tallest the viewport gets, so no strip can appear
            below the canvas when Safari's toolbars collapse. */
